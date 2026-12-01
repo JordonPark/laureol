@@ -193,7 +193,12 @@ class _StartScreen extends StatelessWidget {
   final FestivalRecords records;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: records,
+    builder: (context, _) => _buildHome(context),
+  );
+
+  Widget _buildHome(BuildContext context) {
     return CupertinoPageScaffold(
       backgroundColor: _night,
       child: LayoutBuilder(
@@ -245,7 +250,22 @@ class _StartScreen extends StatelessWidget {
                     );
                     const top = 12.0;
                     const bottom = 18.0;
-                    return Align(
+                    const placement = FestivalAdPlacement.home;
+                    final labelSize = MediaQuery.textScalerOf(context)
+                        .scale(13);
+                    // Keep the start button still while the anchored ad loads.
+                    final bannerHeight =
+                        140.0 + math.max(0, labelSize - 13) * 3;
+                    final hasBanner =
+                        FestivalAds.instance.bannerAllowed(
+                          placement,
+                          records,
+                        ) &&
+                        width >= FestivalBanner.minimumWidth &&
+                        safe.maxHeight >= bannerHeight + (wide ? 270 : 380);
+                    final controlsHeight =
+                        safe.maxHeight - (hasBanner ? bannerHeight : 0);
+                    final controls = Align(
                       alignment: wide
                           ? Alignment.centerLeft
                           : Alignment.topCenter,
@@ -262,7 +282,7 @@ class _StartScreen extends StatelessWidget {
                             constraints: BoxConstraints(
                               minHeight: math.max(
                                 0,
-                                safe.maxHeight - top - bottom,
+                                controlsHeight - top - bottom,
                               ),
                             ),
                             child: Column(
@@ -368,6 +388,31 @@ class _StartScreen extends StatelessWidget {
                           ),
                         ),
                       ),
+                    );
+                    if (!hasBanner) return controls;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.only(bottom: bannerHeight),
+                          child: controls,
+                        ),
+                        Align(
+                          alignment: wide
+                              ? Alignment.bottomLeft
+                              : Alignment.bottomCenter,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: width,
+                              maxHeight: bannerHeight,
+                            ),
+                            child: FestivalBanner(
+                              records: records,
+                              placement: placement,
+                            ),
+                          ),
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -1685,8 +1730,13 @@ class _ResultsScreenState extends State<_ResultsScreen> {
           : '공연장',
       compact: compact,
       maxWidth: wide ? 880 : 520,
-      header: !compact && FestivalAds.instance.enabled
-          ? FestivalResultBanner(records: widget.records)
+      header:
+          !compact &&
+              FestivalAds.instance.isEnabled(FestivalAdPlacement.results)
+          ? FestivalBanner(
+              records: widget.records,
+              placement: FestivalAdPlacement.results,
+            )
           : null,
       footer: _ResultActions(
         nextVenue: canContinue ? nextVenue : null,
@@ -2390,20 +2440,30 @@ class _SettingsScreenState extends State<_SettingsScreen> {
           '개인정보 처리방침',
           () => _open(context, const _PrivacyPolicyScreen()),
         ),
-        if (FestivalAds.instance.live) ...[
+        if (FestivalAds.instance.isEnabled(FestivalAdPlacement.results)) ...[
+          const Text(
+            FestivalAds.dataNotice,
+            style: TextStyle(color: _muted, fontSize: 13),
+          ),
           ListenableBuilder(
             listenable: widget.records,
-            builder: (context, _) => Row(
+            builder: (context, _) => Column(
               children: [
-                const Expanded(child: Text('결과 화면 광고 허용')),
-                Semantics(
-                  label: '결과 화면 광고 허용',
-                  child: CupertinoSwitch(
-                    value: widget.records.adConsent == true,
-                    onChanged: (value) =>
-                        unawaited(_save(widget.records.setAdConsent(value))),
+                for (final placement in FestivalAdPlacement.values)
+                  Row(
+                    children: [
+                      Expanded(child: Text('${placement.label} 광고 허용')),
+                      Semantics(
+                        label: '${placement.label} 광고 허용',
+                        child: CupertinoSwitch(
+                          value: placement.consentFor(widget.records) == true,
+                          onChanged: (value) => unawaited(
+                            _save(placement.setConsent(widget.records, value)),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
               ],
             ),
           ),
@@ -2413,7 +2473,8 @@ class _SettingsScreenState extends State<_SettingsScreen> {
               widget.records,
             ]),
             builder: (context, _) {
-              if (widget.records.adConsent != true ||
+              if ((!widget.records.homeAdConsent &&
+                      widget.records.adConsent != true) ||
                   !FestivalAds.instance.privacyOptionsRequired) {
                 return const SizedBox.shrink();
               }

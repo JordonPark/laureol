@@ -14,6 +14,7 @@ class FestivalRecords extends ChangeNotifier {
   static const _volume = 'festival.volume';
   static const _vibration = 'festival.vibration';
   static const _adConsent = 'festival.adConsent.v1';
+  static const _homeAdConsent = 'festival.homeAdConsent.v1';
   static const _rehearsal = 'festival.guidedRehearsal.v2';
   static const _concert = 'festival.concert.v1';
   static const _marketConcert = 'festival.marketConcert.v1';
@@ -23,6 +24,7 @@ class FestivalRecords extends ChangeNotifier {
   int get volume => _preferences.getInt(_volume) ?? 70;
   bool get vibration => _preferences.getBool(_vibration) ?? true;
   bool? get adConsent => _preferences.getBool(_adConsent);
+  bool get homeAdConsent => _preferences.getBool(_homeAdConsent) ?? false;
   bool get rehearsalCompleted => _preferences.getBool(_rehearsal) ?? false;
   int? get masteryBest => _preferences.getInt(_mastery);
   bool get nightMarketUnlocked =>
@@ -32,8 +34,12 @@ class FestivalRecords extends ChangeNotifier {
       _preferences.setInt(_volume, value.clamp(0, 100));
   Future<bool> setVibration(bool value) =>
       _preferences.setBool(_vibration, value);
-  Future<bool> setAdConsent(bool value) {
-    final saved = _preferences.setBool(_adConsent, value);
+  Future<bool> setAdConsent(bool value) => _saveAdConsent(_adConsent, value);
+  Future<bool> setHomeAdConsent(bool value) =>
+      _saveAdConsent(_homeAdConsent, value);
+
+  Future<bool> _saveAdConsent(String key, bool value) {
+    final saved = _preferences.setBool(key, value);
     notifyListeners();
     return saved;
   }

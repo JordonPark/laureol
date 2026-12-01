@@ -1,19 +1,19 @@
 # 라우럴! 광고 설정
 
-Android와 iOS 앱은 AdMob에 미출시 앱으로 등록했다. 각 앱에 **공연 결과 배너** 광고 단위를 만들고 동영상 형식과 자동 새로고침을 껐다. 앱 안에서는 전체 결과 화면의 고정된 영역에 320×50 배너 하나를 요청한다. 앱의 점수 저장과 다음 공연 이동은 광고 요청을 기다리지 않는다.
+Android와 iOS 앱은 AdMob에 미출시 앱으로 등록했다. **홈 화면 배너**와 **공연 결과 배너** 광고 단위를 각각 만들고 동영상 형식과 자동 새로고침을 껐다. 홈은 조작 영역과 떨어진 하단에, 전체 결과 화면은 상단에 320×50 배너를 표시한다. 화면이 좁거나 낮으면 해당 공간을 게임 조작에 사용한다. 공연 시작, 점수 저장과 다음 공연 이동은 광고 요청과 독립적으로 진행된다.
 
-| 플랫폼 | AdMob 앱 ID | 공연 결과 배너 단위 ID |
-| --- | --- | --- |
-| Android | `ca-app-pub-6973627802571104~5381884148` | `ca-app-pub-6973627802571104/2288816940` |
-| iOS | `ca-app-pub-6973627802571104~7269680883` | `ca-app-pub-6973627802571104/4260374163` |
+| 플랫폼 | AdMob 앱 ID | 홈 화면 배너 단위 ID | 공연 결과 배너 단위 ID |
+| --- | --- | --- | --- |
+| Android | `ca-app-pub-6973627802571104~5381884148` | `ca-app-pub-6973627802571104/6073017851` | `ca-app-pub-6973627802571104/2288816940` |
+| iOS | `ca-app-pub-6973627802571104~7269680883` | `ca-app-pub-6973627802571104/1173586955` | `ca-app-pub-6973627802571104/4260374163` |
 
 Android 앱 ID는 [AndroidManifest.xml](../android/app/src/main/AndroidManifest.xml), iOS 앱 ID는 [Info.plist](../ios/Runner/Info.plist)에 연결했다. 광고 단위 선택과 로딩은 [festival_ads.dart](../lib/festival_ads.dart)에서 관리한다.
 
 ## 테스트 빌드
 
-- Android와 iOS 빌드에 `--dart-define=LAUREOL_ADS_MODE=test`를 넣으면 Google 공식 샘플 배너를 사용한다. GitHub의 iOS 내부 TestFlight 작업에서는 `test_ads=true`로 고른다. 광고는 전체 공연의 결과 화면에서 확인한다. [Google 테스트 광고 안내](https://developers.google.com/admob/flutter/test-ads)
+- Android와 iOS 빌드에 `--dart-define=LAUREOL_ADS_MODE=test`를 넣으면 Google 공식 샘플 배너를 사용한다. GitHub의 iOS 내부 TestFlight 작업에서는 `test_ads=true`로 고른다. 설정에서 **홈 화면 광고 허용**을 켜고 홈으로 돌아오면 샘플 홈 배너를 확인할 수 있다. 결과 화면은 설정이나 전체 공연 결과에서 별도로 허용할 수 있다. [Google 테스트 광고 안내](https://developers.google.com/admob/flutter/test-ads)
 - 기본 개발 빌드 모드는 `off`다. GitHub의 iOS App Store 작업은 `live`를 사용한다. Android 운영 빌드에는 `--dart-define=LAUREOL_ADS_MODE=live`를 넣는다.
-- 운영 광고는 사용자가 결과 화면이나 설정에서 광고에 동의한 뒤에만 UMP 갱신과 광고 요청을 시작한다. 필요한 경우 결과 화면에서 Google의 동의 양식을 띄운다. 광고는 비개인화로 요청하고 앱 제공자 식별자는 끈다. 설정에서 광고 허용을 철회할 수 있고, 해당 지역의 Google 개인정보 옵션도 설정에서 열 수 있다. [Google Flutter UMP 안내](https://developers.google.com/admob/flutter/privacy)
+- 운영 광고는 사용자가 허용한 화면에서만 UMP 갱신과 광고 요청을 시작한다. 기존 결과 화면 광고 동의는 해당 화면에만 적용한다. Google의 추가 동의가 필요하면 결과 화면에서 양식을 띄우며, 홈 화면에서는 동의가 갖춰질 때까지 배너를 숨긴다. 광고는 비개인화로 요청하고 앱 제공자 식별자는 끈다. 설정에서 화면별 광고 허용을 철회하거나 필요한 경우 Google 개인정보 옵션을 열 수 있다. [Google Flutter UMP 안내](https://developers.google.com/admob/flutter/privacy)
 - 배너 옆의 **광고 정보**에서 표시 기준을 확인할 수 있다. **광고 신고**는 광고 응답 ID와 표시 시각이 담긴 고객지원 메일 초안을 연다. 광고 검토 센터에서 응답 ID로 해당 광고를 확인할 수 있다. [광고 응답 ID 안내](https://developers.google.com/admob/ios/response-info)
 
 ## 운영 광고 준비

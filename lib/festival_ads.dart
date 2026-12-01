@@ -14,32 +14,65 @@ const _mode = String.fromEnvironment('LAUREOL_ADS_MODE', defaultValue: 'off');
 const _networkWait = Duration(seconds: 8);
 const _adsSettings = MethodChannel('com.jordonpark.laureol/ads');
 const _supportEmail = 'jusun4257@gmail.com';
-const _adDataNotice =
-    '비개인화 광고를 표시하기 위해 Google에 접속 IP, 기기·앱 정보 및 광고 관련 정보가 전달될 수 있어요.';
+
+enum FestivalAdPlacement {
+  home('홈 화면'),
+  results('결과 화면');
+
+  const FestivalAdPlacement(this.label);
+
+  final String label;
+
+  bool? consentFor(FestivalRecords records) => switch (this) {
+    home => records.homeAdConsent,
+    results => records.adConsent,
+  };
+
+  Future<bool> setConsent(FestivalRecords records, bool allowed) =>
+      switch (this) {
+        home => records.setHomeAdConsent(allowed),
+        results => records.setAdConsent(allowed),
+      };
+}
 
 class FestivalAds extends ChangeNotifier {
   FestivalAds._();
 
   static final instance = FestivalAds._();
+  static const dataNotice =
+      '비개인화 광고를 표시하기 위해 Google에 접속 IP, 기기·앱 정보 및 광고 관련 정보가 전달될 수 있어요.';
 
   Future<bool>? _consentUpdate;
   Future<void>? _initialize;
   bool _showingPrivacy = false;
   bool _privacyOptionsRequired = false;
 
-  bool get live => enabled && _mode == 'live';
-  bool get enabled => _bannerId != null;
+  bool get live => _mode == 'live' && isEnabled(FestivalAdPlacement.results);
   bool get privacyOptionsRequired => _privacyOptionsRequired;
 
-  String? get _bannerId {
+  bool isEnabled(FestivalAdPlacement placement) => _bannerId(placement) != null;
+
+  bool bannerAllowed(FestivalAdPlacement placement, FestivalRecords records) =>
+      isEnabled(placement) && placement.consentFor(records) == true;
+
+  String? _bannerId(FestivalAdPlacement placement) {
     if (kIsWeb) return null;
-    return switch ((defaultTargetPlatform, _mode)) {
-      (TargetPlatform.android, 'test') =>
+    return switch ((defaultTargetPlatform, _mode, placement)) {
+      (TargetPlatform.android, 'test', _) =>
         'ca-app-pub-3940256099942544/6300978111',
-      (TargetPlatform.iOS, 'test') => 'ca-app-pub-3940256099942544/2934735716',
-      (TargetPlatform.android, 'live') when kReleaseMode =>
+      (TargetPlatform.iOS, 'test', _) =>
+        'ca-app-pub-3940256099942544/2934735716',
+      (TargetPlatform.android, 'live', FestivalAdPlacement.home)
+          when kReleaseMode =>
+        'ca-app-pub-6973627802571104/6073017851',
+      (TargetPlatform.iOS, 'live', FestivalAdPlacement.home)
+          when kReleaseMode =>
+        'ca-app-pub-6973627802571104/1173586955',
+      (TargetPlatform.android, 'live', FestivalAdPlacement.results)
+          when kReleaseMode =>
         'ca-app-pub-6973627802571104/2288816940',
-      (TargetPlatform.iOS, 'live') when kReleaseMode =>
+      (TargetPlatform.iOS, 'live', FestivalAdPlacement.results)
+          when kReleaseMode =>
         'ca-app-pub-6973627802571104/4260374163',
       _ => null,
     };
@@ -96,25 +129,29 @@ class FestivalAds extends ChangeNotifier {
     }
   }
 
-  Future<bool> _adReady(bool Function() onResults) async {
+  Future<bool> _adReady(
+    bool Function() onScreen, {
+    required bool showConsentForm,
+  }) async {
     try {
-      if (!enabled || !onResults()) return false;
+      if (!onScreen()) return false;
       if (live) {
-        if (!await _refreshConsent() || !onResults()) return false;
+        if (!await _refreshConsent() || !onScreen()) return false;
         final consent = ConsentInformation.instance;
         if (await consent.getConsentStatus().timeout(_networkWait) ==
             ConsentStatus.required) {
-          await _showConsentOnResults(onResults);
+          if (!showConsentForm) return false;
+          await _showConsentOnResults(onScreen);
           await _readPrivacyOptions();
         }
-        if (!onResults() ||
+        if (!onScreen() ||
             !await consent.canRequestAds().timeout(_networkWait)) {
           return false;
         }
       }
-      if (!onResults()) return false;
+      if (!onScreen()) return false;
       await (_initialize ??= _startSdk());
-      return onResults();
+      return onScreen();
     } on Exception {
       return false;
     }
@@ -178,26 +215,42 @@ class FestivalAds extends ChangeNotifier {
   }
 }
 
-class FestivalResultBanner extends StatelessWidget {
-  const FestivalResultBanner({super.key, required this.records});
+class FestivalBanner extends StatelessWidget {
+  const FestivalBanner({
+    super.key,
+    required this.records,
+    required this.placement,
+  });
 
+  static double get minimumWidth => AdSize.banner.width.toDouble();
   final FestivalRecords records;
+  final FestivalAdPlacement placement;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, bounds) {
-      if (bounds.maxWidth < AdSize.banner.width) return const SizedBox.shrink();
-      if (!FestivalAds.instance.live) return const _ResultBannerSlot();
-      return ListenableBuilder(
-        listenable: records,
-        builder: (context, _) => switch (records.adConsent) {
-          true => const _ResultBannerSlot(),
-          false => const SizedBox.shrink(),
-          null => _AdConsentPrompt(records: records),
-        },
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    final ads = FestivalAds.instance;
+    if (!ads.isEnabled(placement) || !TickerMode.valuesOf(context).enabled) {
+      return const SizedBox.shrink();
+    }
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        if (bounds.maxWidth < minimumWidth) return const SizedBox.shrink();
+        return ListenableBuilder(
+          listenable: records,
+          builder: (context, _) {
+            if (ads.bannerAllowed(placement, records)) {
+              return _BannerSlot(placement: placement);
+            }
+            if (placement == FestivalAdPlacement.results &&
+                records.adConsent == null) {
+              return _AdConsentPrompt(records: records);
+            }
+            return const SizedBox.shrink();
+          },
+        );
+      },
+    );
+  }
 }
 
 class _AdConsentPrompt extends StatelessWidget {
@@ -212,7 +265,7 @@ class _AdConsentPrompt extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('결과 화면 광고'),
-        const Text(_adDataNotice, style: TextStyle(fontSize: 13)),
+        const Text(FestivalAds.dataNotice, style: TextStyle(fontSize: 13)),
         Wrap(
           spacing: 8,
           children: [
@@ -231,14 +284,16 @@ class _AdConsentPrompt extends StatelessWidget {
   );
 }
 
-class _ResultBannerSlot extends StatefulWidget {
-  const _ResultBannerSlot();
+class _BannerSlot extends StatefulWidget {
+  const _BannerSlot({required this.placement});
+
+  final FestivalAdPlacement placement;
 
   @override
-  State<_ResultBannerSlot> createState() => _ResultBannerSlotState();
+  State<_BannerSlot> createState() => _BannerSlotState();
 }
 
-class _ResultBannerSlotState extends State<_ResultBannerSlot> {
+class _BannerSlotState extends State<_BannerSlot> {
   BannerAd? _request;
   Timer? _loadDeadline;
   DateTime? _loadedAt;
@@ -251,7 +306,7 @@ class _ResultBannerSlotState extends State<_ResultBannerSlot> {
     });
   }
 
-  bool _onResults() =>
+  bool _onScreen() =>
       mounted &&
       ModalRoute.of(context)?.isCurrent == true &&
       (WidgetsBinding.instance.lifecycleState == null ||
@@ -259,11 +314,16 @@ class _ResultBannerSlotState extends State<_ResultBannerSlot> {
 
   Future<void> _load() async {
     final ads = FestivalAds.instance;
-    final unit = ads._bannerId;
+    final placement = widget.placement;
+    final unit = ads._bannerId(placement);
     if (unit == null) return;
 
     try {
-      if (!await ads._adReady(_onResults) || !_onResults()) return;
+      final ready = await ads._adReady(
+        _onScreen,
+        showConsentForm: placement == FestivalAdPlacement.results,
+      );
+      if (!ready || !_onScreen()) return;
       final ad = BannerAd(
         size: AdSize.banner,
         adUnitId: unit,
@@ -315,10 +375,15 @@ class _ResultBannerSlotState extends State<_ResultBannerSlot> {
     final ad = _request;
     final loadedAt = _loadedAt;
     if (ad == null || loadedAt == null) return const SizedBox.shrink();
+    final home = widget.placement == FestivalAdPlacement.home;
+    const divider = BorderSide(color: Color(0xFF3D334E));
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Color(0xFF3D334E))),
+      padding: EdgeInsets.symmetric(vertical: home ? 8 : 14),
+      decoration: BoxDecoration(
+        color: home ? const Color(0xF2171329) : null,
+        border: home
+            ? const Border(top: divider)
+            : const Border(bottom: divider),
       ),
       alignment: Alignment.center,
       child: Column(
@@ -358,9 +423,9 @@ class _ResultBannerSlotState extends State<_ResultBannerSlot> {
       content: Text(
         FestivalAds.instance.live
             ? 'Google AdMob이 제공하는 비개인화 광고예요. 광고는 '
-                  '공연 결과 화면의 콘텐츠와 접속 IP에서 파악한 대략적인 지역을 기준으로 '
+                  '${widget.placement.label}의 콘텐츠와 접속 IP에서 파악한 대략적인 지역을 기준으로 '
                   '선택될 수 있어요. 전체 관람가 광고 등급을 요청하며, '
-                  '설정에서 결과 화면 광고 허용을 끌 수 있어요.'
+                  '설정에서 ${widget.placement.label} 광고 허용을 끌 수 있어요.'
             : 'Google AdMob이 제공하는 테스트 광고예요.',
       ),
       actions: [
@@ -376,7 +441,7 @@ class _ResultBannerSlotState extends State<_ResultBannerSlot> {
     final responseId = ad.responseInfo?.responseId;
     final report = [
       '앱: 라우럴! 볼륨 좀 올려',
-      '위치: 공연 결과',
+      '위치: ${widget.placement.label}',
       '표시 시각(UTC): ${loadedAt.toIso8601String()}',
       '광고 단위: ${ad.adUnitId}',
       if (responseId != null) '광고 응답 ID: $responseId',

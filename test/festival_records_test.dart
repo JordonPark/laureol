@@ -20,6 +20,24 @@ void main() {
     expect(FestivalRecords(preferences).adConsent, isFalse);
   });
 
+  test('An existing results ad grant does not enable home ads', () async {
+    SharedPreferences.setMockInitialValues({'festival.adConsent.v1': true});
+    final preferences = await SharedPreferences.getInstance();
+    final records = FestivalRecords(preferences);
+    expect(records.adConsent, isTrue);
+    expect(records.homeAdConsent, isFalse);
+
+    expect(await records.setHomeAdConsent(true), isTrue);
+    await preferences.reload();
+    expect(FestivalRecords(preferences).homeAdConsent, isTrue);
+
+    expect(await records.setHomeAdConsent(false), isTrue);
+    await preferences.reload();
+    final reloaded = FestivalRecords(preferences);
+    expect(reloaded.homeAdConsent, isFalse);
+    expect(reloaded.adConsent, isTrue);
+  });
+
   test(
     'Tour records stay independent across venues and keep the highest score',
     () async {
