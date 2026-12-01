@@ -1035,6 +1035,7 @@ class ZoneControlCard extends StatelessWidget {
     this.selected = false,
     this.needsRescue = false,
     this.targetCountdown,
+    this.height,
   });
 
   final String zone;
@@ -1050,107 +1051,109 @@ class ZoneControlCard extends StatelessWidget {
   final bool selected;
   final bool needsRescue;
   final int? targetCountdown;
+  final double? height;
 
   @override
   Widget build(BuildContext context) {
     final textScaler = MediaQuery.textScalerOf(context);
     final footerLineHeight = textScaler.scale(11) * 1.5 + 6;
-    return AspectRatio(
-      aspectRatio: 1,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: const Color(0xED24203A),
-          borderRadius: BorderRadius.circular(10),
+    final card = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xED24203A),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      foregroundDecoration: BoxDecoration(
+        border: Border.all(
+          color: status.color.withAlpha(needsRescue ? 255 : 180),
+          width: 2,
         ),
-        foregroundDecoration: BoxDecoration(
-          border: Border.all(
-            color: status.color.withAlpha(needsRescue ? 255 : 180),
-            width: 2,
-          ),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Column(
-          children: [
-            SizedBox(
-              height: textScaler.scale(13) * 1.5,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  children: [
-                    Text(
-                      zone,
-                      style: TextStyle(
-                        color: selected ? _ink : _muted,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            height: textScaler.scale(13) * 1.5,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                children: [
+                  Text(
+                    zone,
+                    style: TextStyle(
+                      color: selected ? _ink : _muted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$volume%',
-                      style: const TextStyle(color: _ink, fontSize: 13),
-                    ),
-                    if (targetCountdown case final count?) ...[
-                      const SizedBox(width: 7),
-                      Semantics(
-                        label: '$zone 목표 변경까지 $count초',
-                        container: true,
-                        liveRegion: true,
-                        excludeSemantics: true,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF493624),
-                            border: Border.all(color: _amber),
-                            borderRadius: BorderRadius.circular(4),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '$volume%',
+                    style: const TextStyle(color: _ink, fontSize: 13),
+                  ),
+                  if (targetCountdown case final count?) ...[
+                    const SizedBox(width: 7),
+                    Semantics(
+                      label: '$zone 목표 변경까지 $count초',
+                      container: true,
+                      liveRegion: true,
+                      excludeSemantics: true,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF493624),
+                          border: Border.all(color: _amber),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 2,
-                            ),
-                            child: Text(
-                              '$count',
-                              style: const TextStyle(
-                                color: _amber,
-                                fontSize: 12,
-                                height: 1,
-                                fontWeight: FontWeight.w800,
-                              ),
+                          child: Text(
+                            '$count',
+                            style: const TextStyle(
+                              color: _amber,
+                              fontSize: 12,
+                              height: 1,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
+                ],
               ),
             ),
-            Expanded(
-              child: ZoneVolumeSlider(
-                zone: zone,
-                value: volume,
-                onChanged: onVolumeChanged,
-                highlighted: cue == MixCue.adjust,
-                target: target,
-                vertical: true,
-                dialStyle: dialStyle,
-                enabled: enabled,
-                onInteractionStart: onInteractionStart,
-                onInteractionEnd: onInteractionEnd,
-              ),
+          ),
+          Expanded(
+            child: ZoneVolumeSlider(
+              zone: zone,
+              value: volume,
+              onChanged: onVolumeChanged,
+              highlighted: cue == MixCue.adjust,
+              target: target,
+              vertical: true,
+              dialStyle: dialStyle,
+              maxDialSize: height == null ? 128 : 172,
+              enabled: enabled,
+              onInteractionStart: onInteractionStart,
+              onInteractionEnd: onInteractionEnd,
             ),
-            SizedBox(
-              height: footerLineHeight,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: CrowdStatusBadge(status: status, compact: true),
-              ),
+          ),
+          SizedBox(
+            height: footerLineHeight,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: CrowdStatusBadge(status: status, compact: true),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
+    return height == null
+        ? AspectRatio(aspectRatio: 1, child: card)
+        : SizedBox(height: height, child: card);
   }
 }
 

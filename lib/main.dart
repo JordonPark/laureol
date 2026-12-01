@@ -33,6 +33,9 @@ const _muted = Color(0xFFBDB8CD);
 const _gold = Color(0xFFFFC46A);
 const _mint = Color(0xFF7CE0C2);
 const _uiFont = 'Laureol Sans';
+const _tabletWidth = 700.0;
+const _tabletContentWidth = 1280.0;
+const _tabletInset = 24.0;
 const _titleArt = 'docs/art/festival/title-festival.png';
 const _playGuide =
     '노브를 돌리거나 가운데를 위아래로 밀어요.\n'
@@ -109,6 +112,7 @@ class _Screen extends StatelessWidget {
     this.previousPageTitle = '뒤로',
     this.compact = false,
     this.maxWidth = 520,
+    this.tablet = false,
   });
 
   final String title;
@@ -120,10 +124,11 @@ class _Screen extends StatelessWidget {
   final String previousPageTitle;
   final bool compact;
   final double maxWidth;
+  final bool tablet;
 
   @override
   Widget build(BuildContext context) {
-    final horizontal = compact ? 12.0 : 16.0;
+    final horizontal = tablet ? _tabletInset : (compact ? 12.0 : 16.0);
     final content = ListView(
       padding: EdgeInsets.fromLTRB(
         horizontal,
@@ -149,7 +154,9 @@ class _Screen extends StatelessWidget {
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
+            constraints: BoxConstraints(
+              maxWidth: tablet ? _tabletContentWidth : maxWidth,
+            ),
             child: footer == null && header == null
                 ? content
                 : Column(
@@ -242,7 +249,10 @@ class _StartScreen extends StatelessWidget {
                   builder: (context, safe) {
                     final width = wide
                         ? safe.maxWidth * .51
-                        : math.min(safe.maxWidth, 480.0);
+                        : math.min(
+                            safe.maxWidth,
+                            safe.maxWidth >= _tabletWidth ? 720.0 : 480.0,
+                          );
                     final inset = (width * .065).clamp(16.0, 28.0);
                     final headline = ((width - inset * 2) * .20).clamp(
                       42.0,
@@ -455,18 +465,33 @@ class _SelectionScreenState extends State<_SelectionScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final safeWidth = MediaQuery.paddingOf(context).deflateSize(size).width;
-    final sideBySide = safeWidth >= 620 && size.width > size.height;
-    final compact = size.height < 480;
+  Widget build(BuildContext context) => LayoutBuilder(builder: _build);
+
+  Widget _build(BuildContext context, BoxConstraints bounds) {
+    final insets = MediaQuery.paddingOf(context);
+    final safeWidth = bounds.maxWidth - insets.horizontal;
+    final safeHeight = bounds.maxHeight - insets.vertical;
+    final tablet = safeWidth >= _tabletWidth;
+    final sideBySide =
+        (tablet || (safeWidth >= 620 && bounds.maxWidth > bounds.maxHeight)) &&
+        MediaQuery.textScalerOf(context).scale(14) <= 21;
+    final compact = bounds.maxHeight < 480;
+    final artHeight = compact
+        ? 144.0
+        : tablet && sideBySide
+        ? math.min(
+            _tabletCardArtHeight(safeWidth),
+            math.max(144.0, (safeHeight - 370) / 2),
+          )
+        : 158.0;
     final best = widget.records.concertBest;
     final masteryBest = widget.records.masteryBest;
     final cards = [
       for (final venue in FestivalVenue.originals)
         VenueCard(
           venue: venue,
-          artHeight: compact ? 144 : 158,
+          artHeight: artHeight,
+          minDetailsHeight: tablet && sideBySide ? 72 : 0,
           best: widget.records.bestFor(venue)?.score,
           missionCompleted: widget.records.missionCompleted(venue),
           onPlay: widget.records.isUnlocked(venue)
@@ -474,20 +499,33 @@ class _SelectionScreenState extends State<_SelectionScreen> {
               : null,
         ),
     ];
+    final venueCount = Text(
+      '전체 공연장 ${FestivalVenue.values.length}곳',
+      style: const TextStyle(color: _muted),
+    );
+    final tour = _Action(
+      '투어 ${FestivalVenue.tourVenues.length}곳',
+      () => _open(context, _TourScreen(records: widget.records)),
+      primary: true,
+    );
     return _Screen(
       title: '공연 선택',
       compact: compact,
       maxWidth: sideBySide ? 900 : 520,
+      tablet: tablet,
       children: [
-        Text(
-          '전체 공연장 ${FestivalVenue.values.length}곳',
-          style: const TextStyle(color: _muted),
-        ),
-        _Action(
-          '투어 ${FestivalVenue.tourVenues.length}곳',
-          () => _open(context, _TourScreen(records: widget.records)),
-          primary: true,
-        ),
+        if (tablet)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [venueCount, tour],
+          )
+        else ...[
+          venueCount,
+          tour,
+        ],
         Text(
           '기본 공연 ${FestivalVenue.originals.length}곳',
           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -515,6 +553,11 @@ class _SelectionScreenState extends State<_SelectionScreen> {
       ],
     );
   }
+}
+
+double _tabletCardArtHeight(double safeWidth) {
+  final available = math.min(safeWidth, _tabletContentWidth) - _tabletInset * 2;
+  return ((available - 12) * .30).clamp(175.0, 246.0);
 }
 
 List<Widget> _cardRows(List<Widget> cards, {required bool paired}) {
@@ -548,10 +591,11 @@ class _TourScreen extends StatelessWidget {
   );
 
   Widget _build(BuildContext context, BoxConstraints bounds) {
-    final wide = bounds.maxWidth >= 620;
+    final safeWidth =
+        bounds.maxWidth - MediaQuery.paddingOf(context).horizontal;
+    final tablet = safeWidth >= _tabletWidth;
     final grid =
-        bounds.maxWidth - MediaQuery.paddingOf(context).horizontal >= 360 &&
-        MediaQuery.textScalerOf(context).scale(20) <= 23;
+        safeWidth >= 360 && MediaQuery.textScalerOf(context).scale(20) <= 23;
     final cards = [
       for (final region in TourRegion.values)
         _regionCard(context, region, grid),
@@ -559,7 +603,8 @@ class _TourScreen extends StatelessWidget {
     return _Screen(
       title: '공연 투어',
       compact: bounds.maxHeight < 480,
-      maxWidth: wide ? 880 : 520,
+      maxWidth: safeWidth >= 620 ? 880 : 520,
+      tablet: tablet,
       trailing: CupertinoButton(
         padding: EdgeInsets.zero,
         onPressed: () => _open(context, const _StageCatalogScreen()),
@@ -776,13 +821,22 @@ class _TourRegionScreen extends StatelessWidget {
   );
 
   Widget _build(BuildContext context, BoxConstraints bounds) {
-    final wide = bounds.maxWidth >= 620;
+    final safeWidth =
+        bounds.maxWidth - MediaQuery.paddingOf(context).horizontal;
+    final tablet = safeWidth >= _tabletWidth;
+    final wide = safeWidth >= 620;
+    final paired = wide && MediaQuery.textScalerOf(context).scale(14) <= 21;
     final compact = bounds.maxHeight < 480;
     final cards = [
       for (final venue in region.venues)
         VenueCard(
           venue: venue,
-          artHeight: compact ? 112 : 141,
+          artHeight: compact
+              ? 112
+              : tablet && paired
+              ? _tabletCardArtHeight(safeWidth)
+              : 141,
+          minDetailsHeight: tablet && paired ? 72 : 0,
           best: records.bestFor(venue)?.score,
           missionCompleted: records.missionCompleted(venue),
           onPlay: () => _open(
@@ -796,7 +850,8 @@ class _TourRegionScreen extends StatelessWidget {
       previousPageTitle: '투어',
       compact: compact,
       maxWidth: wide ? 880 : 520,
-      children: _cardRows(cards, paired: wide),
+      tablet: tablet,
+      children: _cardRows(cards, paired: paired),
     );
   }
 }
@@ -881,6 +936,7 @@ enum _RehearsalStep { volume, signal, response }
 
 class _PerformanceScreenState extends State<_PerformanceScreen>
     with WidgetsBindingObserver {
+  final _sceneKey = GlobalKey();
   late FestivalPerformance _performance;
   FestivalAudio? _audio;
   Timer? _clock;
@@ -1257,7 +1313,7 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
     };
   }
 
-  ZoneControlCard _volumeControl(FestivalZone zone) {
+  ZoneControlCard _volumeControl(FestivalZone zone, {double? height}) {
     final performance = _performance;
     final selected = _focusedZone == zone;
     final cue = _mixCue(zone);
@@ -1277,6 +1333,7 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
       onVolumeChanged: (value) => _changeVolume(zone, value),
       target: performance.readyVolumeRange(zone),
       cue: cue,
+      height: height,
     );
   }
 
@@ -1284,6 +1341,7 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
     final performance = _performance;
     final zone = _focusedZone;
     return FestivalScene(
+      key: _sceneKey,
       compact: compact,
       tick: performance.tick,
       front: performance.status(FestivalZone.front),
@@ -1320,11 +1378,12 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
         viewport.maxHeight -
         media.padding.vertical -
         kMinInteractiveDimensionCupertino;
+    final tablet = safeWidth >= _tabletWidth && bodyHeight >= 520;
     final wide =
         safeWidth >= 600 &&
         viewport.maxWidth > viewport.maxHeight &&
         media.textScaler.scale(15) <= 20;
-    final dialSize = safeWidth >= 350 ? 172.0 : 148.0;
+    final dialSize = tablet ? 192.0 : (safeWidth >= 350 ? 172.0 : 148.0);
     final accent = switch (step) {
       _RehearsalStep.volume => status.color,
       _RehearsalStep.signal => _gold,
@@ -1333,7 +1392,13 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
     };
     final scene = ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: math.max(105, math.min(350, bodyHeight - (wide ? 78 : 260))),
+        maxHeight: math.max(
+          105,
+          math.min(
+            tablet ? 540 : 350,
+            bodyHeight - (wide ? 78 : (tablet ? 312 : 260)),
+          ),
+        ),
       ),
       child: _scene(compact: true),
     );
@@ -1366,8 +1431,9 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
     );
     return _Screen(
       title: '리허설',
-      compact: true,
+      compact: !tablet,
       maxWidth: wide ? 900 : 520,
+      tablet: tablet,
       trailing: _pauseButton(),
       children: [
         _RehearsalProgress(step: step, accent: accent),
@@ -1394,14 +1460,22 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
         media.padding.vertical -
         kMinInteractiveDimensionCupertino;
     final standardText = media.textScaler.scale(14) <= 16;
+    final tablet = safeWidth >= _tabletWidth && bodyHeight >= 520;
     final sideBySide =
-        standardText &&
         safeWidth >= 600 &&
-        viewport.maxWidth > viewport.maxHeight;
-    final fullSceneHeight = (math.min(safeWidth, 520.0) - 32) * 324 / 360;
+        (tablet
+            ? media.textScaler.scale(14) <= 20 &&
+                  (viewport.maxWidth > viewport.maxHeight || bodyHeight < 690)
+            : standardText && viewport.maxWidth > viewport.maxHeight);
+    final tabletMixerHeight = tablet
+        ? 232.0 + (media.textScaler.scale(13) - 13).clamp(0, 35) * 2
+        : null;
+    final fullSceneHeight =
+        (math.min(safeWidth, 520.0) - 32) / FestivalScene.fullAspectRatio;
     final mixerHeight = (math.min(safeWidth, 520.0) - 32) / 2 + beatBarSpace;
     // Leave room for the score, knobs, and shared signal button.
     final compact =
+        !tablet &&
         standardText &&
         (sideBySide ||
             safeWidth <= 380 ||
@@ -1446,16 +1520,22 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
                 : () => _sendSignal(signalZone),
           );
 
-    final scene = _scene(compact: compact);
-    final stage = compact
+    final reservedStageSpace = tablet
+        ? (sideBySide ? 48.0 : tabletMixerHeight! + (standardText ? 158 : 235))
+        : (sideBySide ? 14.0 : mixerHeight + 156);
+    final stageHeight = math.max(132.0, bodyHeight - reservedStageSpace);
+    final fullTabletStageHeight =
+        (math.min(safeWidth, _tabletContentWidth) - _tabletInset * 2) /
+        FestivalScene.fullAspectRatio;
+    final scene = _scene(
+      compact:
+          compact ||
+          (tablet && !sideBySide && stageHeight < fullTabletStageHeight),
+    );
+    final stage = compact || tablet
         ? Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: math.max(
-                  132,
-                  bodyHeight - (sideBySide ? 14 : mixerHeight + 156),
-                ),
-              ),
+              constraints: BoxConstraints(maxHeight: stageHeight),
               child: scene,
             ),
           )
@@ -1473,7 +1553,9 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
     final mixer = Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: sideBySide
+          maxWidth: tablet
+              ? double.infinity
+              : sideBySide
               ? math.max(176, (bodyHeight - 190 - beatBarSpace) * 2 + 8)
               : 520,
         ),
@@ -1488,9 +1570,19 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
             const SizedBox(height: beatBarGap),
             Row(
               children: [
-                Expanded(child: _volumeControl(FestivalZone.front)),
-                const SizedBox(width: 8),
-                Expanded(child: _volumeControl(FestivalZone.back)),
+                Expanded(
+                  child: _volumeControl(
+                    FestivalZone.front,
+                    height: tabletMixerHeight,
+                  ),
+                ),
+                SizedBox(width: tablet ? 12 : 8),
+                Expanded(
+                  child: _volumeControl(
+                    FestivalZone.back,
+                    height: tabletMixerHeight,
+                  ),
+                ),
               ],
             ),
           ],
@@ -1501,6 +1593,7 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
       title: title,
       compact: compact,
       maxWidth: sideBySide ? 900 : 520,
+      tablet: tablet,
       middle: compact
           ? Row(
               mainAxisSize: MainAxisSize.min,
@@ -1521,26 +1614,53 @@ class _PerformanceScreenState extends State<_PerformanceScreen>
       trailing: _pauseButton(),
       children: sideBySide
           ? [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: stage),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        cue,
-                        const SizedBox(height: 6),
-                        mixer,
-                        const SizedBox(height: 6),
-                        signal,
-                      ],
+              Container(
+                constraints: BoxConstraints(
+                  minHeight: tablet ? bodyHeight - 48 : 0,
+                ),
+                alignment: tablet ? Alignment.center : null,
+                child: Row(
+                  crossAxisAlignment: tablet
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: tablet ? 6 : 1, child: stage),
+                    SizedBox(width: tablet ? 20 : 12),
+                    Expanded(
+                      flex: tablet ? 5 : 1,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (tablet) ...[score, const SizedBox(height: 12)],
+                          cue,
+                          SizedBox(height: tablet ? 12 : 6),
+                          mixer,
+                          SizedBox(height: tablet ? 12 : 6),
+                          signal,
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ]
-          : [stage, if (!compact) score, cue, mixer, signal],
+          : [
+              stage,
+              if (tablet && standardText)
+                Row(
+                  children: [
+                    score,
+                    const SizedBox(width: 16),
+                    Expanded(child: cue),
+                  ],
+                )
+              else ...[
+                if (!compact) score,
+                cue,
+              ],
+              mixer,
+              signal,
+            ],
     );
   }
 }
@@ -1642,13 +1762,19 @@ class _ResultsScreenState extends State<_ResultsScreen> {
     final safeWidth =
         viewport.maxWidth - MediaQuery.paddingOf(context).horizontal;
     final compact = viewport.maxHeight < 480;
-    final wide = compact && safeWidth >= 550;
+    final tablet = safeWidth >= _tabletWidth;
+    final wide =
+        (tablet
+            ? viewport.maxWidth > viewport.maxHeight
+            : compact && safeWidth >= 550) &&
+        MediaQuery.textScalerOf(context).scale(14) <= 21;
     final hero = _ResultsHero(
       venue: venue,
       score: widget.score,
       combo: widget.bestCombo,
       missionAchieved: widget.missionAchieved,
       compact: compact,
+      expanded: tablet && !wide,
     );
     final details = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1730,6 +1856,7 @@ class _ResultsScreenState extends State<_ResultsScreen> {
           : '공연장',
       compact: compact,
       maxWidth: wide ? 880 : 520,
+      tablet: tablet,
       header:
           !compact &&
               FestivalAds.instance.isEnabled(FestivalAdPlacement.results)
@@ -1743,6 +1870,7 @@ class _ResultsScreenState extends State<_ResultsScreen> {
         onNext: canContinue ? () => _play(nextVenue) : null,
         onReplay: () => _play(venue),
         compact: compact,
+        tablet: tablet,
       ),
       children: [
         if (wide)
@@ -1771,16 +1899,19 @@ class _ResultActions extends StatelessWidget {
     required this.onNext,
     required this.onReplay,
     required this.compact,
+    required this.tablet,
   });
 
   final FestivalVenue? nextVenue;
   final VoidCallback? onNext;
   final VoidCallback onReplay;
   final bool compact;
+  final bool tablet;
 
   @override
   Widget build(BuildContext context) {
     final next = nextVenue;
+    final horizontal = tablet ? _tabletInset : (compact ? 12.0 : 16.0);
     final primary = CupertinoButton(
       color: _gold,
       foregroundColor: _night,
@@ -1841,19 +1972,14 @@ class _ResultActions extends StatelessWidget {
         border: Border(top: BorderSide(color: Color(0xFF3D334E))),
       ),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          compact ? 12 : 16,
-          8,
-          compact ? 12 : 16,
-          8,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: horizontal, vertical: 8),
         child: Row(
           children: [
             if (next != null) ...[
               CupertinoButton(
                 color: const Color(0xFF302746),
                 foregroundColor: _paper,
-                minimumSize: const Size(48, 48),
+                minimumSize: tablet ? const Size(144, 54) : const Size(48, 48),
                 borderRadius: BorderRadius.circular(10),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -1886,6 +2012,7 @@ class _ResultsHero extends StatelessWidget {
     required this.combo,
     required this.missionAchieved,
     required this.compact,
+    required this.expanded,
   });
 
   final FestivalVenue venue;
@@ -1893,6 +2020,7 @@ class _ResultsHero extends StatelessWidget {
   final int combo;
   final bool missionAchieved;
   final bool compact;
+  final bool expanded;
 
   @override
   Widget build(BuildContext context) {
@@ -1916,7 +2044,7 @@ class _ResultsHero extends StatelessWidget {
                     text: '$score',
                     style: TextStyle(
                       color: _gold,
-                      fontSize: compact ? 42 : 52,
+                      fontSize: expanded ? 66 : (compact ? 42 : 52),
                       height: 1,
                       fontWeight: FontWeight.w800,
                     ),
@@ -1959,7 +2087,7 @@ class _ResultsHero extends StatelessWidget {
                   '$combo',
                   style: TextStyle(
                     color: _mint,
-                    fontSize: compact ? 34 : 40,
+                    fontSize: expanded ? 54 : (compact ? 34 : 40),
                     height: 1,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1982,9 +2110,11 @@ class _ResultsHero extends StatelessWidget {
         children: [
           LayoutBuilder(
             builder: (context, bounds) => SizedBox(
-              height: compact
+              height: expanded
+                  ? (bounds.maxWidth * .51).clamp(240.0, 445.0)
+                  : compact
                   ? 98
-                  : (bounds.maxWidth * .42).clamp(108, 185).toDouble(),
+                  : (bounds.maxWidth * .42).clamp(108.0, 185.0),
               child: Stack(
                 fit: StackFit.expand,
                 children: [

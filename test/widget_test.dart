@@ -8,6 +8,7 @@ import 'package:laureol/festival_records.dart';
 import 'package:laureol/festival_scene.dart';
 import 'package:laureol/main.dart';
 import 'package:laureol/performance_controls.dart';
+import 'package:laureol/venue_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Finder _dialGesture(Finder slider) =>
@@ -268,8 +269,12 @@ void main() {
     final rehearse = find.text('조작 다시 연습');
     await tester.scrollUntilVisible(rehearse, 180);
     expect(rehearse.hitTestable(), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('동네 축제 시작'), -180);
-    await tester.tap(find.text('동네 축제 시작'));
+    final start = find.text('동네 축제 시작');
+    await tester.scrollUntilVisible(start, -180);
+    await Scrollable.ensureVisible(tester.element(start), alignment: .4);
+    await tester.pump();
+    expect(start.hitTestable(), findsOneWidget);
+    await tester.tap(start);
     await tester.pumpAndSettle();
     expect(scene().tick, greaterThanOrEqualTo(160));
     expect(tester.takeException(), isNull);
@@ -508,6 +513,21 @@ void main() {
       const EdgeInsets.only(top: 59, bottom: 34),
     ),
     (
+      'iPad Air 11-inch portrait',
+      const Size(820, 1180),
+      const EdgeInsets.only(top: 24, bottom: 20),
+    ),
+    (
+      'iPad Air 11-inch landscape',
+      const Size(1180, 820),
+      const EdgeInsets.only(top: 24, bottom: 20),
+    ),
+    (
+      'iPad narrow window',
+      const Size(540, 820),
+      const EdgeInsets.only(top: 24, bottom: 20),
+    ),
+    (
       'iPad 13-inch portrait',
       const Size(1032, 1376),
       const EdgeInsets.only(top: 24, bottom: 20),
@@ -530,6 +550,16 @@ void main() {
 
       await tester.tap(find.text('공연 시작'));
       await tester.pumpAndSettle();
+      final fullTablet = size.width >= 820 && size.height >= 820;
+      if (fullTablet) {
+        final venues = find.byType(VenueCard);
+        expect(venues.hitTestable(), findsNWidgets(4));
+        final first = tester.getRect(venues.at(0));
+        final second = tester.getRect(venues.at(1));
+        expect(second.top, first.top);
+        expect(second.left, greaterThan(first.right));
+        expect(second.right - first.left, greaterThan(size.width * .9));
+      }
       final start = find.text('동네 축제 시작');
       expect(start.hitTestable(), findsOneWidget);
       await tester.tap(start);
@@ -560,6 +590,22 @@ void main() {
       expect(Scrollable.of(tester.element(cards.first)).position.pixels, 0);
       expect(find.byType(ZoneVolumeSlider).hitTestable(), findsNWidgets(2));
       expect(find.byType(SignalButton).hitTestable(), findsOneWidget);
+      if (fullTablet) {
+        final stage = tester.getRect(find.byType(FestivalScene));
+        final rear = tester.getRect(cards.last);
+        if (size.width > size.height) {
+          expect(stage.right, lessThan(tester.getRect(cards.first).left));
+          expect(rear.right - stage.left, greaterThan(size.width * .9));
+        } else {
+          expect(stage.width, greaterThan(size.width * .9));
+          expect(stage.bottom, lessThan(rear.top));
+        }
+        for (final dial in find.byType(ZoneVolumeSlider).evaluate()) {
+          final size = tester.getSize(_dialGesture(find.byWidget(dial.widget)));
+          expect(size.width, greaterThan(150));
+          expect(size.width, closeTo(size.height, .01));
+        }
+      }
       expect(
         tester.widget<FestivalScene>(find.byType(FestivalScene)).backCue,
         MixCue.adjust,
@@ -642,6 +688,43 @@ void main() {
     }, variant: TargetPlatformVariant({TargetPlatform.iOS}));
   }
 
+  testWidgets('iPad resizing preserves the live concert and its scene', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(820, 1180));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(LaureolApp(records: records));
+    await tester.tap(find.text('공연 시작'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('동네 축제 시작'));
+    await tester.pumpAndSettle();
+
+    final stage = find.byType(FestivalScene);
+    final rear = find.byType(ZoneVolumeSlider).last;
+    await tester.drag(_dialGesture(rear), const Offset(0, -36));
+    await tester.pump();
+    final rearVolume = tester.widget<ZoneVolumeSlider>(rear).value;
+    expect(rearVolume, inInclusiveRange(46, 58));
+    await tester.tap(find.text('시작'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final tick = tester.widget<FestivalScene>(stage).tick;
+    expect(tick, greaterThan(0));
+    final sceneState = tester.state(stage);
+
+    for (final size in [const Size(1180, 820), const Size(620, 820)]) {
+      await tester.binding.setSurfaceSize(size);
+      await tester.pump();
+      expect(tester.state(stage), same(sceneState));
+      expect(tester.widget<ZoneVolumeSlider>(rear).value, rearVolume);
+      expect(rear.hitTestable(), findsOneWidget);
+      expect(tester.widget<FestivalScene>(stage).tick, tick);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pump(festivalTick);
+    expect(tester.widget<FestivalScene>(stage).tick, greaterThan(tick));
+  }, variant: TargetPlatformVariant({TargetPlatform.iOS}));
+
   testWidgets('Large system text keeps the rear controls reachable', (
     tester,
   ) async {
@@ -696,10 +779,28 @@ void main() {
     await tapLabel('뒤로');
     await tapLabel('공연 시작');
     expect(find.text('공연 선택'), findsOneWidget);
-    expect(find.text('야외 야시장'), findsOneWidget);
-    expect(find.text('잠김'), findsNWidgets(3));
-    expect(find.text('야외 야시장 시작'), findsNothing);
-    await tapLabel('동네 축제 시작');
+    for (final venue in FestivalVenue.originals.skip(1)) {
+      final title = find.text(venue.title);
+      if (title.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(title, 130);
+      }
+      await Scrollable.ensureVisible(tester.element(title), alignment: .4);
+      await tester.pump();
+      expect(title.hitTestable(), findsOneWidget);
+      final card = find.ancestor(of: title, matching: find.byType(VenueCard));
+      expect(
+        find.descendant(of: card, matching: find.text('잠김')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('${venue.title} 시작'), findsNothing);
+    }
+    final concert = find.text('동네 축제 시작');
+    await tester.scrollUntilVisible(concert, -160);
+    await Scrollable.ensureVisible(tester.element(concert), alignment: .4);
+    await tester.pump();
+    expect(concert.hitTestable(), findsOneWidget);
+    await tester.tap(concert);
+    await tester.pumpAndSettle();
     FestivalScene scene() =>
         tester.widget<FestivalScene>(find.byType(FestivalScene));
     List<Rect> checkControlsInView() {

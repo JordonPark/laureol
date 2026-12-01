@@ -171,6 +171,8 @@ enum _Sprite {
 }
 
 class FestivalScene extends StatefulWidget {
+  static const fullAspectRatio = 360 / 324;
+
   const FestivalScene({
     super.key,
     required this.tick,
@@ -367,7 +369,7 @@ class _FestivalSceneState extends State<FestivalScene> {
       image: true,
       explicitChildNodes: true,
       child: AspectRatio(
-        aspectRatio: 360 / (widget.compact ? 265 : 324),
+        aspectRatio: widget.compact ? 360 / 265 : FestivalScene.fullAspectRatio,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14),
           child: _failed

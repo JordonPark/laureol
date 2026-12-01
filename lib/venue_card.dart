@@ -13,6 +13,7 @@ class VenueCard extends StatelessWidget {
     required this.best,
     required this.missionCompleted,
     required this.onPlay,
+    this.minDetailsHeight = 0,
   });
 
   final FestivalVenue venue;
@@ -20,6 +21,7 @@ class VenueCard extends StatelessWidget {
   final int? best;
   final bool missionCompleted;
   final VoidCallback? onPlay;
+  final double minDetailsHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -129,10 +131,15 @@ class VenueCard extends StatelessWidget {
               ],
             ),
           ),
-          Padding(
+          Container(
+            constraints: BoxConstraints(minHeight: minDetailsHeight),
             padding: const EdgeInsets.all(12),
             child: locked
-                ? objective
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    heightFactor: 1,
+                    child: objective,
+                  )
                 : LayoutBuilder(
                     builder: (context, bounds) {
                       if (bounds.maxWidth < 250 ||
