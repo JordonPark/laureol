@@ -14,6 +14,10 @@ on:
           - internal
           - app-store
         default: internal
+      app_store_version:
+        description: Marketing version for App Store builds
+        type: string
+        default: '1.0.1'
       test_ads:
         description: Enable Google's sample banner in this internal build
         type: boolean
@@ -43,6 +47,7 @@ jobs:
         env:
           LAUREOL_TEST_ADS: ${{ inputs.test_ads }}
           LAUREOL_DISTRIBUTION: ${{ inputs.distribution }}
+          LAUREOL_APP_STORE_VERSION: ${{ inputs.app_store_version }}
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
@@ -53,7 +58,8 @@ jobs:
           build_name=()
           if [[ "$LAUREOL_DISTRIBUTION" == app-store ]]; then
             [[ "$LAUREOL_TEST_ADS" != true ]] || { echo '::error::Use test ads only for internal builds.'; exit 1; }
-            build_name=(--build-name=1.0)
+            [[ "$LAUREOL_APP_STORE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo '::error::Enter an App Store version such as 1.0.1.'; exit 1; }
+            build_name=(--build-name="$LAUREOL_APP_STORE_VERSION")
             ads_mode=live
           fi
           if [[ "$LAUREOL_TEST_ADS" == "true" ]]; then
@@ -62,6 +68,16 @@ jobs:
           flutter build ipa --release --no-codesign --no-pub --build-number="$GITHUB_RUN_NUMBER" --dart-define="LAUREOL_ADS_MODE=$ads_mode" "${build_name[@]}"
           archive="$PWD/build/ios/archive/Runner.xcarchive"
           test "$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleIdentifier' "$archive/Info.plist")" = com.jordonpark.laureol
+          app="$archive/Products/Applications/Runner.app"
+          development_region="$(/usr/bin/plutil -extract CFBundleDevelopmentRegion raw -o - "$app/Info.plist")"
+          app_languages="$(/usr/bin/plutil -extract CFBundleLocalizations json -o - "$app/Info.plist")"
+          printf 'iOS bundle languages: development region %s, localizations %s\n' "$development_region" "$app_languages"
+          test "$development_region" = ko
+          test "$app_languages" = '["ko"]'
+          test -f "$app/ko.lproj/InfoPlist.strings"
+          if [[ "$LAUREOL_DISTRIBUTION" == app-store ]]; then
+            test "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$app/Info.plist")" = "$LAUREOL_APP_STORE_VERSION"
+          fi
 
       - name: Sign and upload to App Store Connect
         if: inputs.upload
